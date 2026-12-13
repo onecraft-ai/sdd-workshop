@@ -8,8 +8,8 @@ export type EarnError = 'FORBIDDEN' | 'INVALID_AMOUNT' | 'GUEST_NOT_FOUND' | 'RE
 export type EarnInput = { readonly guestId: string; readonly receiptNumber: string; readonly receiptTotalKopecks: number };
 export type Earned = { readonly earnedPoints: number; readonly balance: number };
 
-/** 5% суммы в рублях, целочисленно, вниз: копейки × 5 / 10 000 (REQ-FTR-earn-points-001). */
-export const pointsFor = (receiptTotalKopecks: number): number => Math.floor((receiptTotalKopecks * 5) / 10_000);
+/** 7% суммы в рублях, целочисленно, вниз: копейки × 7 / 10 000 (REQ-FTR-earn-points-001). */
+export const pointsFor = (receiptTotalKopecks: number): number => Math.floor((receiptTotalKopecks * 7) / 10_000);
 
 export function createEarn(deps: {
   ledger: Ledger;
