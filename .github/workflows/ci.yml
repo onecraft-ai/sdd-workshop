@@ -1,0 +1,40 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Spec-PR-first — спеки и код в разных PR
+        if: github.event_name == 'pull_request'
+        run: npm run check:split
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+
+      - name: Документы — ссылки, маркеры, трассировка
+        run: npm run check:docs
+
+      - name: Типы
+        run: if compgen -G "src/**/*.ts" > /dev/null || compgen -G "src/*.ts" > /dev/null; then npm run typecheck; else echo "кода пока нет"; fi
+
+      - name: Тесты
+        run: if compgen -G "test/*.test.ts" > /dev/null; then npm test; else echo "тестов пока нет"; fi
