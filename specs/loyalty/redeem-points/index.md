@@ -5,5 +5,5 @@
 | Артефакт | Что там |
 |---|---|
 | [spec.md](spec.md) | Поведение, доступы, события, ошибки |
-| [requirements/](requirements/) | `REQ-FTR-redeem-points-*`, `NFR-FTR-redeem-points-001` |
+| [requirements/](requirements/) | `REQ-FTR-redeem-points-001`…`007`, `NFR-FTR-redeem-points-001` |
 | [plan.md](plan.md) | Поток с инвариантами, контракт |
