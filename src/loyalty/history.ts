@@ -30,7 +30,7 @@ export function createHistory(deps: { ledger: Ledger; guests: GuestDirectory }) 
     const history = deps.ledger
       .entriesOf(guestId)
       .map((e) => ({
-        at: e.at,
+        at: new Date(e.at), // копия: история не даёт изменить проводку (ADR-002)
         kind: e.kind,
         points: e.kind === 'earn' ? e.points : -e.points,
         shopId: e.shopId,

@@ -40,6 +40,13 @@ test('REQ-FTR-earn-points-002: тот же номер чека в другой �
   assert.equal(ledger.balanceOf('g-1'), 48);
 });
 
+test('REQ-FTR-earn-points-002: ключ идемпотентности не склеивает разные кофейни и чеки', () => {
+  const { ledger, earn } = setup();
+  earn({ role: 'cashier', shopId: 'shop:1' }, { guestId: 'g-1', receiptNumber: 'x', receiptTotalKopecks: 34_900 });
+  earn({ role: 'cashier', shopId: 'shop' }, { guestId: 'g-1', receiptNumber: '1:x', receiptTotalKopecks: 34_900 });
+  assert.equal(ledger.entriesOf('g-1').length, 2);
+});
+
 test('REQ-FTR-earn-points-003: меньше одного балла — 0 без проводки и события', () => {
   const { rt, ledger, earn } = setup();
   assert.deepEqual(earn(cashier, { guestId: 'g-1', receiptNumber: 'R-1', receiptTotalKopecks: 1_428 }), {
