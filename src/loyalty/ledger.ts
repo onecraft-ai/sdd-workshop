@@ -20,8 +20,9 @@ export type Ledger = {
   readonly balanceOf: (guestId: string) => number;
 };
 
+/** Ключ без разделителя-строки: «shop:1» + «x» и «shop» + «1:x» не совпадут. */
 export const idempotencyKey = (kind: EntryKind, shopId: string, receiptNumber: string): string =>
-  `${kind}:${shopId}:${receiptNumber}`;
+  JSON.stringify([kind, shopId, receiptNumber]);
 
 const signed = (e: LedgerEntry): number => (e.kind === 'earn' ? e.points : -e.points);
 
