@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Спека — каркас, а не рельсы · Spec-Driven Development</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0b1426; --bg2:#0f1c33; --panel:rgba(18,34,62,.72); --panel2:rgba(24,44,80,.85);
+  --line:rgba(56,225,255,.22); --line2:rgba(56,225,255,.45);
+  --cyan:#38e1ff; --cyan2:#7df0ff; --amber:#ffb547; --amber2:#ffd28a;
+  --text:#e8f0fd; --muted:#8fa3c7; --dim:#5d7096; --green:#3ddc97; --red:#ff5d6c;
+  --sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#060c18;color:var(--text);font-family:var(--sans);overflow:hidden}
+a{color:var(--cyan);text-decoration:none}
+a:hover{text-decoration:underline}
+code,.mono{font-family:var(--mono)}
+
+/* ---------- viewport & stage ---------- */
+#viewport{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+#stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:center center;
+  background:radial-gradient(1200px 700px at 80% 20%,rgba(56,225,255,.07),transparent 60%),
+             radial-gradient(900px 600px at 10% 100%,rgba(255,181,71,.05),transparent 60%),var(--bg);
+  overflow:hidden;box-shadow:0 30px 120px rgba(0,0,0,.6)}
+#stage::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.35;
+  background-image:linear-gradient(rgba(56,225,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(56,225,255,.05) 1px,transparent 1px);
+  background-size:48px 48px}
+.slide{position:absolute;inset:0;padding:96px 120px 110px;opacity:0;visibility:hidden;
+  transform:translateY(24px) scale(.995);transition:opacity .55s ease,transform .55s ease,visibility 0s linear .55s}
+.slide.active{opacity:1;visibility:visible;transform:none;transition:opacity .55s ease,transform .55s ease,visibility 0s}
+.slide .notes{display:none}
+
+/* ---------- typography ---------- */
+.kicker{font-family:var(--mono);font-size:22px;letter-spacing:.14em;text-transform:uppercase;color:var(--cyan);display:flex;align-items:center;gap:14px}
+.kicker::before{content:"";width:36px;height:2px;background:var(--cyan);box-shadow:0 0 12px var(--cyan)}
+h1{font-size:104px;line-height:1.02;font-weight:800;letter-spacing:-.03em}
+h2{font-size:64px;line-height:1.08;font-weight:800;letter-spacing:-.02em;margin:18px 0 0}
+h3{font-size:30px;font-weight:700;letter-spacing:-.01em}
+p,li{font-size:28px;line-height:1.45;color:#cfdbf2}
+.lead{font-size:34px;line-height:1.4;color:#cfdbf2;max-width:1200px}
+.muted{color:var(--muted)}
+.amber{color:var(--amber)} .cyan{color:var(--cyan)} .green{color:var(--green)} .red{color:var(--red)}
+.hl{background:linear-gradient(90deg,var(--cyan2),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hla{background:linear-gradient(90deg,var(--amber2),var(--amber));-webkit-background-clip:text;background-clip:text;color:transparent}
+.chip{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:20px;padding:6px 14px;border-radius:999px;
+  border:1px solid var(--line2);color:var(--cyan2);background:rgba(56,225,255,.07);white-space:nowrap}
+.chip.a{border-color:rgba(255,181,71,.5);color:var(--amber2);background:rgba(255,181,71,.08)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:22px;backdrop-filter:blur(6px);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.btn{font:600 22px var(--sans);color:var(--text);background:rgba(56,225,255,.1);border:1px solid var(--line2);border-radius:12px;padding:10px 20px;cursor:pointer}
+.btn:hover{background:rgba(56,225,255,.2)}
+.foot{position:absolute;left:120px;bottom:44px;font-family:var(--mono);font-size:18px;color:var(--dim);letter-spacing:.06em}
+
+/* image helpers */
+.art{position:absolute;pointer-events:none;object-fit:cover}
+.art.missing{display:none}
+.fade-l{-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 35%);mask-image:linear-gradient(90deg,transparent 0%,#000 35%)}
+.fade-r{-webkit-mask-image:linear-gradient(270deg,transparent 0%,#000 35%);mask-image:linear-gradient(270deg,transparent 0%,#000 35%)}
+.fade-b{-webkit-mask-image:linear-gradient(0deg,transparent 0%,#000 40%);mask-image:linear-gradient(0deg,transparent 0%,#000 40%)}
+.fade-all{-webkit-mask-image:radial-gradient(ellipse at center,#000 45%,transparent 75%);mask-image:radial-gradient(ellipse at center,#000 45%,transparent 75%)}
+
+/* ---------- chrome: progress, counter, notes, overview ---------- */
+#progress{position:fixed;left:0;top:0;height:4px;background:linear-gradient(90deg,var(--cyan),var(--amber));box-shadow:0 0 14px var(--cyan);transition:width .4s ease;z-index:20}
+#counter{position:fixed;right:22px;bottom:16px;font:500 14px var(--mono);color:var(--muted);z-index:20;background:rgba(6,12,24,.6);padding:6px 10px;border-radius:8px;border:1px solid rgba(56,225,255,.15)}
+#hint{position:fixed;left:22px;bottom:16px;font:500 13px var(--mono);color:var(--dim);z-index:20;opacity:.8}
+#hint b{color:var(--muted);font-weight:500}
+#navbtns{position:fixed;right:22px;bottom:56px;display:flex;gap:8px;z-index:20}
+#navbtns button{width:40px;height:40px;border-radius:10px;border:1px solid rgba(56,225,255,.25);background:rgba(6,12,24,.6);color:var(--muted);font-size:18px;cursor:pointer}
+#navbtns button:hover{color:var(--text);border-color:var(--cyan)}
+#notes{position:fixed;left:50%;transform:translateX(-50%);bottom:64px;width:min(1100px,92vw);max-height:42vh;overflow:auto;z-index:30;
+  background:rgba(8,16,32,.95);border:1px solid var(--line2);border-radius:16px;padding:20px 26px;display:none;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+#notes.on{display:block}
+#notes h4{font:600 13px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--amber);margin-bottom:10px}
+#notes li{font-size:17px;line-height:1.5;color:#d6e2f6;margin:4px 0 4px 18px}
+#overview{position:fixed;inset:0;z-index:40;background:rgba(5,10,20,.97);display:none;overflow:auto;padding:40px}
+#overview.on{display:block}
+#overview h4{font:600 14px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--cyan);margin-bottom:24px}
+#ovgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:26px}
+.thumb{position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;border:1px solid rgba(56,225,255,.2);cursor:pointer;background:var(--bg)}
+.thumb:hover,.thumb.cur{border-color:var(--amber);box-shadow:0 0 0 2px rgba(255,181,71,.4)}
+.thumb .inner{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;pointer-events:none}
+.thumb .inner .slide{opacity:1;visibility:visible;transform:none;transition:none}
+.thumb .num{position:absolute;left:10px;top:8px;font:600 14px var(--mono);color:var(--amber);background:rgba(5,10,20,.8);padding:3px 8px;border-radius:6px;z-index:2}
+
+/* ---------- slide 1: title ---------- */
+#s1 .art{right:0;top:0;width:1500px;height:1080px}
+#s1 .wrap{position:relative;max-width:1120px;margin-top:150px}
+#s1 h1{margin-top:28px}
+#s1 .sub{margin-top:36px;font-size:36px;line-height:1.4;color:#c9d7f0;max-width:900px}
+#s1 .tags{display:flex;gap:14px;margin-top:56px;flex-wrap:wrap}
+
+/* ---------- slide 2: timeline ---------- */
+#s2 .art{left:0;right:0;bottom:0;width:1920px;height:560px;opacity:.55}
+.tl{position:relative;margin-top:64px;height:160px}
+.tl .rail{position:absolute;left:40px;right:40px;top:58px;height:4px;background:linear-gradient(90deg,var(--dim),var(--cyan) 70%,rgba(56,225,255,.1));border-radius:4px}
+.tl .st{position:absolute;top:0;width:300px;transform:translateX(-50%);text-align:center;cursor:pointer;background:none;border:0;color:inherit;font:inherit}
+.tl .dot{width:40px;height:40px;margin:40px auto 18px;border-radius:50%;background:var(--bg);border:3px solid var(--dim);transition:.3s;position:relative}
+.tl .st.on .dot{border-color:var(--cyan);background:var(--cyan);box-shadow:0 0 0 10px rgba(56,225,255,.15),0 0 30px var(--cyan)}
+.tl .st.q .dot{border-style:dashed;border-color:var(--amber)}
+.tl .st.q.on .dot{background:var(--amber);border-color:var(--amber);box-shadow:0 0 0 10px rgba(255,181,71,.15),0 0 30px var(--amber)}
+.tl .lbl{font:700 28px var(--sans);color:var(--muted);transition:.3s}
+.tl .st.on .lbl{color:var(--text)}
+.tlcard{position:relative;margin-top:40px;width:1100px;padding:36px 44px;min-height:250px}
+.tlcard h3{font-size:36px;margin-bottom:14px}
+.tlcard .who{font-family:var(--mono);font-size:22px;color:var(--amber);margin-top:16px}
+
+/* ---------- slide 3: oneshot ---------- */
+#s3 .art{left:0;top:0;width:980px;height:1080px}
+#s3 .col{position:absolute;left:900px;right:120px;top:96px}
+.steps{margin-top:48px;display:flex;flex-direction:column;gap:22px}
+.step{display:flex;gap:26px;align-items:flex-start;padding:26px 30px}
+.step .n{flex:none;width:58px;height:58px;border-radius:16px;display:grid;place-items:center;font:800 30px var(--mono);color:var(--bg);background:var(--cyan);box-shadow:0 0 24px rgba(56,225,255,.5)}
+.step h3{margin-bottom:6px}
+.step p{font-size:25px}
+.ok{margin-top:36px;display:flex;gap:12px;flex-wrap:wrap}
+
+/* ---------- slide 4: where it breaks ---------- */
+#s4 .art{right:-60px;top:0;width:1300px;height:1080px;opacity:.55}
+.axes{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:70px;position:relative}
+.axis{padding:34px 34px 30px;cursor:pointer;transition:.3s;min-height:440px;text-align:left;font:inherit;color:inherit;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;background:rgba(14,28,52,.86)}
+.axis:hover{border-color:var(--line2);transform:translateY(-4px)}
+.axis.on{border-color:var(--amber);background:rgba(40,30,12,.6);box-shadow:0 0 0 1px rgba(255,181,71,.4),0 20px 60px rgba(0,0,0,.4)}
+.axis .ico{font-size:54px;line-height:1}
+.axis h3{font-size:38px;margin:18px 0 8px}
+.axis .q{font-size:24px;color:var(--muted)}
+.axis ul{list-style:none;margin-top:22px;width:100%;max-height:0;overflow:hidden;transition:max-height .5s ease}
+.axis.on ul{max-height:400px}
+.axis li{font-size:23px;line-height:1.4;padding:8px 0 8px 30px;position:relative;border-top:1px dashed rgba(255,181,71,.2)}
+.axis li::before{content:"⚠";position:absolute;left:0;color:var(--amber);font-size:20px;top:10px}
+.axis .tap{margin-top:auto;font:500 18px var(--mono);color:var(--cyan);opacity:.75}
+.axis.on .tap{display:none}
+.root{margin-top:56px;font-size:34px;position:relative}
+
+/* ---------- slide 5: SDD answer ---------- */
+#s5 .cols{display:grid;grid-template-columns:1fr 820px;gap:60px;margin-top:30px;align-items:center}
+.plist{list-style:none;display:flex;flex-direction:column;gap:22px;margin-top:20px}
+.plist li{padding-left:44px;position:relative;font-size:29px}
+.plist li::before{content:"";position:absolute;left:0;top:14px;width:20px;height:20px;border-radius:6px;background:var(--cyan);box-shadow:0 0 14px var(--cyan)}
+.cycle{position:relative;width:820px;height:760px}
+.cycle svg{position:absolute;inset:0}
+.cnode{position:absolute;width:220px;height:118px;margin:-59px 0 0 -110px;border-radius:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  background:var(--panel2);border:1px solid var(--line2);transition:.35s;text-align:center}
+.cnode b{font-size:30px}
+.cnode span{font:500 17px var(--mono);color:var(--muted);margin-top:4px}
+.cnode.lit{border-color:var(--amber);box-shadow:0 0 0 2px rgba(255,181,71,.35),0 0 40px rgba(255,181,71,.35);transform:scale(1.06)}
+.ccenter{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;width:300px}
+.ccenter .big{font:800 44px var(--sans)}
+.ccenter .sm{font:500 19px var(--mono);color:var(--muted);margin-top:8px}
+
+/* ---------- slide 6: spectrum ---------- */
+#s6 .imgwrap{position:relative;margin-top:30px;height:330px;border-radius:22px;overflow:hidden;border:1px solid var(--line);background:linear-gradient(90deg,#111f3a,#0d1a31,#111f3a)}
+#s6 .imgwrap img{position:absolute;left:0;top:50%;width:100%;transform:translateY(-50%)}
+#s6 .imgwrap img.missing{display:none}
+.shade{position:absolute;top:0;bottom:0;width:33.34%;background:rgba(5,10,20,.68);transition:opacity .45s}
+.shade.s0{left:0}.shade.s1{left:33.33%}.shade.s2{left:66.66%}
+.zone-lbl{position:absolute;bottom:14px;width:33.33%;text-align:center;font:700 22px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);transition:.3s}
+.zone-lbl.on{color:var(--text);text-shadow:0 0 18px rgba(56,225,255,.8)}
+.seg{display:flex;gap:0;margin:28px auto 0;width:max-content;border:1px solid var(--line2);border-radius:14px;overflow:hidden}
+.seg button{font:700 24px var(--sans);padding:14px 34px;background:transparent;border:0;color:var(--muted);cursor:pointer;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button.on{background:rgba(56,225,255,.16);color:var(--text)}
+.seg button.on.bad{background:rgba(255,93,108,.15)}
+#s6 input[type=range]{display:block;width:1000px;margin:22px auto 0;accent-color:var(--cyan)}
+.reqcard{display:grid;grid-template-columns:1fr 560px;gap:34px;margin-top:26px;padding:30px 38px;min-height:260px}
+.reqcard .q{font-size:30px;line-height:1.45;font-weight:500}
+.reqcard .q code{font-size:25px;color:var(--amber2);white-space:nowrap}
+.reqcard .verdict{border-left:2px solid var(--line2);padding-left:30px}
+.reqcard .verdict h3{font-size:26px;margin-bottom:10px}
+.reqcard .verdict p{font-size:23px}
+.reqcard.good{border-color:rgba(61,220,151,.5)}
+.reqcard.bad{border-color:rgba(255,93,108,.45)}
+.ears{font-family:var(--mono);font-size:19px;color:var(--muted);margin-top:14px}
+.ears b{color:var(--cyan)}
+
+/* ---------- slide 7: pyramid ---------- */
+#s7 .cols{display:grid;grid-template-columns:860px 1fr;gap:56px;margin-top:34px}
+.stack{display:flex;flex-direction:column;gap:9px;position:relative;padding-left:56px}
+.stack .axis-arrow{position:absolute;left:0;top:6px;bottom:6px;width:30px;display:flex;flex-direction:column;align-items:center}
+.stack .axis-arrow .ln{flex:1;width:3px;background:linear-gradient(var(--amber),var(--cyan) 60%,var(--dim))}
+.stack .axis-arrow .tx{writing-mode:vertical-rl;transform:rotate(180deg);font:600 15px var(--mono);letter-spacing:.14em;color:var(--muted);margin:8px 0;text-transform:uppercase}
+.lv{display:flex;align-items:center;gap:20px;height:62px;padding:0 22px;border-radius:12px;cursor:pointer;border:1px solid var(--line);
+  background:linear-gradient(90deg,rgba(56,225,255,.12),rgba(56,225,255,.03));transition:.25s;text-align:left;font:inherit;color:inherit}
+.lv:hover{border-color:var(--line2)}
+.lv .code{flex:none;width:46px;height:40px;border-radius:9px;display:grid;place-items:center;font:800 22px var(--mono);color:var(--bg);background:var(--cyan)}
+.lv .nm{font-size:25px;font-weight:600}
+.lv .pt{margin-left:auto;font:500 16px var(--mono);color:var(--muted)}
+.lv.on{border-color:var(--amber);background:linear-gradient(90deg,rgba(255,181,71,.22),rgba(255,181,71,.04));transform:translateX(10px)}
+.lv.on .code{background:var(--amber)}
+.lv.ext .code{background:var(--dim);color:var(--text)}
+.lvd{padding:36px 40px;min-height:560px}
+.lvd .big{font:800 46px var(--sans);margin:10px 0 18px}
+.lvd .row{margin-top:22px}
+.lvd .k{font:600 16px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--amber)}
+.lvd .v{font-size:26px;margin-top:6px;color:#d9e4f6}
+.lvd pre{font:500 21px/1.5 var(--mono);color:var(--cyan2);background:rgba(5,10,20,.55);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin-top:8px;white-space:pre-wrap}
+.cascade{margin-top:24px;font-size:26px;padding:20px 28px;border-left:4px solid var(--amber);background:rgba(255,181,71,.07);border-radius:0 14px 14px 0}
+
+/* ---------- slide 8: anatomy ---------- */
+#s8 .cols{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:30px}
+.file{overflow:hidden}
+.file .bar{display:flex;align-items:center;gap:10px;padding:14px 20px;border-bottom:1px solid var(--line);font:500 19px var(--mono);color:var(--muted)}
+.file .bar i{width:12px;height:12px;border-radius:50%;background:#2b3e63;display:inline-block}
+.file pre{font:400 23px/1.6 var(--mono);padding:20px 26px;color:#cfdcf3;white-space:pre-wrap}
+.file .h{color:var(--cyan2);font-weight:700}
+.file .m{color:var(--amber2)}
+.file .c{color:var(--dim)}
+.file .g{color:var(--green)}
+.chain{display:flex;align-items:center;gap:14px;margin-top:44px;justify-content:center}
+.link{padding:20px 24px;border-radius:14px;border:1px solid var(--line);background:var(--panel);text-align:center;transition:.35s;min-width:220px}
+.link b{display:block;font:700 25px var(--mono)}
+.link span{font-size:19px;color:var(--muted)}
+.link.lit{border-color:var(--green);box-shadow:0 0 0 2px rgba(61,220,151,.3),0 0 30px rgba(61,220,151,.3)}
+.link.lit b{color:var(--green)}
+.arr{font-size:30px;color:var(--dim);transition:.35s}
+.arr.lit{color:var(--green)}
+.caselinks{display:flex;gap:16px;justify-content:center;margin-top:32px;flex-wrap:wrap}
+
+/* ---------- slide 9: PR flow ---------- */
+#s9 .art{right:0;top:0;width:900px;height:620px;opacity:.5}
+.lanes{position:relative;margin-top:44px;display:flex;flex-direction:column;gap:26px}
+.lane{position:relative;height:140px;border-radius:18px;border:1px dashed rgba(56,225,255,.25);background:rgba(10,20,40,.55);overflow:hidden}
+.lane .tag{position:absolute;left:24px;top:14px;font:600 17px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.lane .gate{position:absolute;left:1050px;top:28px;width:150px;height:76px;border-radius:14px;border:2px solid var(--dim);display:grid;place-items:center;font:700 22px var(--mono);color:var(--dim);background:rgba(5,10,20,.7)}
+.lane .main{position:absolute;right:30px;top:28px;width:250px;height:76px;border-radius:14px;border:1px solid var(--line);display:grid;place-items:center;font:700 22px var(--mono);color:var(--muted)}
+.pr{position:absolute;left:30px;top:44px;height:62px;padding:0 20px;border-radius:12px;display:flex;align-items:center;gap:10px;font:600 20px var(--mono);white-space:nowrap;
+  background:var(--panel2);border:1px solid var(--line2);color:var(--text);opacity:0}
+.pr .f{font-weight:400;color:var(--muted);font-size:17px}
+.pr.spec{border-color:var(--cyan)} .pr.code{border-color:#a78bfa} .pr.mix{border-color:var(--red)}
+.verdict-r{position:absolute;left:1220px;top:36px;font:600 21px var(--mono);color:var(--red);opacity:0;white-space:nowrap}
+#s9.play .l1 .pr{animation:move1 1.6s .3s both}
+#s9.play .l1 .gate{animation:gok .4s 2s both}
+#s9.play .l1 .main{animation:mok .5s 2.6s both}
+#s9.play .l1 .flow{animation:appear .5s 2.4s both}
+#s9.play .l2 .pr{animation:move1 1.6s 3.4s both}
+#s9.play .l2 .gate{animation:gok .4s 5.1s both}
+#s9.play .l2 .main{animation:mok .5s 5.7s both}
+#s9.play .l2 .flow{animation:appear .5s 5.5s both}
+#s9.play .l3 .pr{animation:move3 1.6s 6.5s both}
+#s9.play .l3 .gate{animation:gbad .4s 8.2s both}
+#s9.play .l3 .verdict-r{animation:appear .4s 8.5s both}
+.flow{position:absolute;left:1210px;top:52px;width:175px;height:28px;opacity:0;background:linear-gradient(90deg,transparent,var(--green));-webkit-mask:linear-gradient(90deg,#000 85%,transparent);clip-path:polygon(0 40%,88% 40%,88% 0,100% 50%,88% 100%,88% 60%,0 60%)}
+@keyframes move1{0%{opacity:0;transform:translateX(0)}15%{opacity:1}100%{transform:translateX(500px);opacity:1}}
+@keyframes move3{0%{opacity:0;transform:translateX(0)}15%{opacity:1}100%{transform:translateX(500px);opacity:1}}
+@keyframes gok{to{border-color:var(--green);color:var(--green);box-shadow:0 0 30px rgba(61,220,151,.45)}}
+@keyframes gbad{to{border-color:var(--red);color:var(--red);box-shadow:0 0 30px rgba(255,93,108,.5)}}
+@keyframes mok{to{border-color:var(--green);color:var(--green);background:rgba(61,220,151,.08)}}
+@keyframes appear{to{opacity:1}}
+.why{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin-top:44px}
+.why .panel{padding:24px 28px}
+.why h3{font-size:25px;margin-bottom:8px}
+.why p{font-size:24px}
+
+/* ---------- slide 10: decisions ---------- */
+#s10 .art{right:0;top:0;width:820px;height:520px;opacity:.6}
+.tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin-top:60px;position:relative}
+.tier{padding:34px 34px;position:relative;overflow:hidden;min-height:400px}
+.tier .lvl{font:700 16px var(--mono);letter-spacing:.14em;text-transform:uppercase}
+.tier h3{font-size:34px;margin:10px 0 14px}
+.tier p{font-size:26px}
+.tier .ex{margin-top:20px;font:500 20px/1.5 var(--mono);color:var(--muted);background:rgba(5,10,20,.5);border-radius:10px;padding:12px 16px}
+.tier .meter{position:absolute;left:0;top:0;height:5px}
+.t1 .lvl{color:var(--green)} .t1 .meter{width:33%;background:var(--green)}
+.t2 .lvl{color:var(--amber)} .t2 .meter{width:66%;background:var(--amber)}
+.t3 .lvl{color:var(--red)} .t3 .meter{width:100%;background:var(--red)}
+.nc{display:grid;grid-template-columns:1fr 1fr;gap:26px;margin-top:48px}
+.nc .panel{padding:28px 34px}
+.nc .bad{border-color:rgba(255,93,108,.4)}
+.nc .good{border-color:rgba(61,220,151,.45)}
+.nc .lbl{font:700 16px var(--mono);letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px}
+.nc pre{font:500 25px/1.5 var(--mono);white-space:pre-wrap;color:#d8e3f6}
+.nc pre .mk{color:var(--amber2);background:rgba(255,181,71,.12);border-radius:6px;padding:0 4px}
+.nc pre .st{text-decoration:line-through;text-decoration-color:var(--red);color:var(--muted)}
+
+/* ---------- slide 11: evolution ---------- */
+#s11 .art{left:0;right:0;bottom:-40px;width:1920px;height:520px;opacity:.28}
+.evo{display:grid;grid-template-columns:1fr 1fr;gap:34px;margin-top:40px;position:relative}
+.evo .panel{padding:28px 34px}
+.evo h3{font-size:28px;display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.evo ul{list-style:none}
+.evo li{font-size:23px;line-height:1.4;padding:11px 0 11px 40px;position:relative;border-top:1px solid rgba(56,225,255,.1)}
+.evo li:first-child{border-top:0}
+.evo .rm li::before{content:"−";position:absolute;left:4px;top:6px;font:800 28px var(--mono);color:var(--red)}
+.evo .ad li::before{content:"+";position:absolute;left:4px;top:6px;font:800 28px var(--mono);color:var(--green)}
+.evo li small{display:block;font-size:19px;color:var(--muted);margin-top:2px}
+.punch{position:relative;margin-top:34px;text-align:center;font:800 46px var(--sans);letter-spacing:-.01em}
+
+/* ---------- slide 12: finale ---------- */
+#s12 .art{right:0;top:0;width:1300px;height:1080px;opacity:.75}
+#s12 .wrap{position:relative;max-width:1060px}
+.check{list-style:none;margin-top:36px;display:flex;flex-direction:column;gap:12px}
+.check li{display:flex;gap:18px;align-items:flex-start;font-size:27px;line-height:1.35;padding:12px 20px;border-radius:14px;cursor:pointer;transition:.25s;border:1px solid transparent;background:rgba(11,20,38,.6)}
+.check li:hover{border-color:var(--line)}
+.check .box{flex:none;width:34px;height:34px;border-radius:9px;border:2px solid var(--line2);display:grid;place-items:center;font-size:22px;color:transparent;margin-top:2px;transition:.25s}
+.check li.done .box{background:var(--green);border-color:var(--green);color:var(--bg)}
+.check li.done{color:var(--muted)}
+.repo{margin-top:40px;display:inline-flex;align-items:center;gap:20px;padding:22px 32px;font:700 32px var(--mono)}
+.repo .arrow{color:var(--amber)}
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+
+<!-- ============ 1. TITLE ============ -->
+<section class="slide" id="s1" data-title="Титул">
+  <img class="art fade-l" src="img/hero.jpg" alt="" onerror="this.classList.add('missing')">
+  <div class="wrap">
+    <div class="kicker">Воркшоп · OneCraft</div>
+    <h1>Спека — <span class="hl">каркас</span>,<br>а не <span class="hla">рельсы</span></h1>
+    <p class="sub">Как мы строим большие проекты вместе с&nbsp;ИИ&#8209;агентами: Spec-Driven Development на живом примере</p>
+    <div class="tags">
+      <span class="chip">иерархия спек</span><span class="chip">Spec-PR-first</span><span class="chip">решения по ходу</span><span class="chip a">демо-репо</span>
+    </div>
+  </div>
+  <div class="foot">github.com/onecraft-ai/sdd-workshop</div>
+  <aside class="notes"><ul>
+    <li>Кто мы: две команды, два больших проекта — платёжная платформа и банковское ядро. Основной объём кода пишут и проверяют ИИ-агенты.</li>
+    <li>Сегодня не про «правильный процесс навсегда», а про то, как мы работаем прямо сейчас и почему.</li>
+    <li>План: 12 слайдов → демо-репо с реальной историей PR → вопросы. Всё останется у вас по ссылке.</li>
+    <li>Главная мысль, к которой придём: спека должна быть каркасом, а не туманом и не рельсами.</li>
+  </ul></aside>
+</section>
+
+<!-- ============ 2. TIMELINE ============ -->
+<section class="slide" id="s2" data-title="Всё меняется быстро">
+  <img class="art fade-b" src="img/timeline.jpg" alt="" onerror="this.classList.add('missing')" style="opacity:.45">
+  <div class="kicker">Контекст</div>
+  <h2>Всё меняется <span class="hla">очень быстро</span></h2>
+  <div class="tl" id="tl">
+    <div class="rail"></div>
+    <button class="st" style="left:12%" data-i="0"><div class="dot"></div><div class="lbl">Год назад</div></button>
+    <button class="st" style="left:37%" data-i="1"><div class="dot"></div><div class="lbl">Полгода назад</div></button>
+    <button class="st on" style="left:62%" data-i="2"><div class="dot"></div><div class="lbl">Сейчас</div></button>
+    <button class="st q" style="left:87%" data-i="3"><div class="dot"></div><div class="lbl">Через полгода</div></button>
+  </div>
+  <div class="tlcard panel" id="tlcard"></div>
+  <aside class="notes"><ul>
+    <li>Год назад: автокомплит и чат, копировали куски кода. Картина целиком — только в голове человека.</li>
+    <li>Полгода назад: агент в IDE делал задачу, но вели его за руку и смотрели каждый diff.</li>
+    <li>Сейчас: агенты делают целые срезы, работают параллельно, ревьюят друг друга. Узкое место — не код, а договорённости.</li>
+    <li>Через полгода — честно не знаю. Поэтому вкладываемся в то, что переживёт смену инструментов: записанные решения.</li>
+    <li>Кликайте по точкам таймлинии.</li>
+  </ul></aside>
+</section>
+
+<!-- ============ 3. ONESHOT ============ -->
+<section class="slide" id="s3" data-title="Ваншоту спеки не нужны">
+  <img class="art fade-r" src="img/oneshot.jpg" alt="" onerror="this.classList.add('missing')">
+  <div class="col">
+    <div class="kicker">Маленькие задачи</div>
+    <h2>Для ваншота спеки<br><span class="hl">не нужны</span></h2>
+    <div class="steps">
+      <div class="step panel"><div class="n">1</div><div><h3>Составь с нейронкой план</h3><p>Пять минут диалога: что делаем, из чего, как проверим.</p></div></div>
+      <div class="step panel"><div class="n">2</div><div><h3>Отдай ей некритичные решения</h3><p>Имена, структура, библиотеки для мелочей — она справится не хуже.</p></div></div>
+      <div class="step panel"><div class="n">3</div><div><h3>Скажи «сделай»</h3><p>Современные модели достаточно сообразительны, чтобы довести до конца.</p></div></div>
+    </div>
+    <div class="ok"><span class="chip">прототип</span><span class="chip">скрипт</span><span class="chip">локальная утилита</span><span class="chip">разовая задача</span></div>
+  </div>
+  <aside class="notes"><ul>
+    <li>Важно не перегнуть: SDD — не религия. Для маленького продукта это лишняя церемония.</li>
+    <li>План + «отдай некритичное» + «сделай» — нормальный рабочий режим для ваншота.</li>
+    <li>Критерий: задача влезает в один заход одного агента и её держит в голове один человек.</li>
+    <li>Дальше — где этот режим перестаёт работать.</li>
+  </ul></aside>
+</section>
+
+<!-- ============ 4. WHERE IT BREAKS ============ -->
+<section class="slide" id="s4" data-title="Где ломается">
+  <img class="art fade-l" src="img/chaos.jpg" alt="" onerror="this.classList.add('missing')">
+  <div class="kicker">Проблема</div>
+  <h2>Где начинает <span class="hla">ломаться</span></h2>
+  <div class="axes">
+    <button class="axis panel" data-ax="0"><div class="ico">📐</div><h3>Размер</h3><div class="q">Не делается за один заход</div>
+      <ul><li>Не влезает в контекст и в одну сессию</li><li>Новая сессия не помнит решений прошлой</li><li>Агент переизобретает то, что уже сделано</li></ul><div class="tap">нажмите — симптомы</div></button>
+    <button class="axis panel" data-ax="1"><div class="ico">🕸️</div><h3>Сложность</h3><div class="q">Широко и разветвлённо</div>
+      <ul><li>Локально верное решение ломает соседний модуль</li><li>Деньги, доступы, закон — дорогая цена ошибки</li><li>Никто не видит картину целиком</li></ul><div class="tap">нажмите — симптомы</div></button>
+    <button class="axis panel" data-ax="2"><div class="ico">👥</div><h3>Команда</h3><div class="q">Люди + много агентов</div>
+      <ul><li>Два агента решают один вопрос по-разному</li><li>Договорились в чате — код об этом не знает</li><li>Противоречия всплывают на ревью или в проде</li></ul><div class="tap">нажмите — симптомы</div></button>
+  </div>
+  <p class="root">Общая причина: <b class="amber">решения живут в головах и чатах</b>, а не там, где их прочитает следующий исполнитель.</p>
+  <aside class="notes"><ul>
+    <li>Три оси: большой (не за один заход), сложный (широкий, разветвлённый), командный.</li>
+    <li>Размер: у агента нет памяти между сессиями — каждый раз он строит картину заново и по-своему.</li>
+    <li>Сложность: правильное локально решение рушит соседа; в деньгах и доступах это дорого.</li>
+    <li>Команда: самое больное — противоречия. Каждый агент и человек принимает разумные, но разные решения.</li>
+    <li>Корень один: решения не записаны там, где их прочитает следующий исполнитель.</li>
+  </ul></aside>
+</section>
+
+<!-- ============ 5. SDD ============ -->
+<section class="slide" id="s5" data-title="Наш ответ — SDD">
+  <div class="kicker">Наш ответ</div>
+  <h2>Spec-Driven Development</h2>
+  <div class="cols">
+    <div>
+      <p class="lead">Проекты, которые в один заход не пихнёшь, мы описываем спеками.</p>
+      <ul class="plist">
+        <li>Все <b>принятые решения</b> — в репозитории, рядом с кодом: как устроено, как работает, на чём, по каким правилам</li>
+        <li>Спека — <b class="cyan">источник правды о поведении</b>; код следует за ней</li>
+        <li>Агент <b>читает</b> спеку, а не угадывает и не спрашивает в чате</li>
+        <li>Расхождение? <b class="amber">Сначала правим спеку</b>, потом код</li>
+      </ul>
+    </div>
+    <div class="cycle" id="cycle">
+      <svg viewBox="0 0 820 760"><defs><marker id="ah" markerWidth="10" markerHeight="10" refX="6" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#38e1ff"/></marker></defs>
+        <circle cx="410" cy="380" r="285" fill="none" stroke="rgba(56,225,255,.25)" stroke-width="3" stroke-dasharray="10 12"/>
+        <circle id="cdot" r="11" fill="#ffb547" style="filter:drop-shadow(0 0 10px #ffb547)"><animateMotion dur="7.5s" repeatCount="indefinite" path="M410,95 A285,285 0 1,1 409.9,95"/></circle>
+      </svg>
+      <div class="cnode" style="left:410px;top:95px"><b>Спека</b><span>что и зачем</span></div>
+      <div class="cnode" style="left:681px;top:292px"><b>План</b><span>как устроено</span></div>
+      <div class="cnode" style="left:578px;top:611px"><b>Задача</b><span>карточка = 1 PR</span></div>
+      <div class="cnode" style="left:242px;top:611px"><b>Код</b><span>агент делает срез</span></div>
+      <div class="cnode" style="left:139px;top:292px"><b>Тест</b><span>доказывает REQ</span></div>
+      <div class="ccenter"><div class="big hl">решения<br>в репо</div><div class="sm">эксплуатация → обратно в спеку</div></div>
+    </div>
+  </div>
+  <aside class="notes"><ul>
+    <li>Мы пришли к этому не из книжки, а наступив на всё с прошлого слайда.</li>
+    <li>Спека = все принятые решения: устройство, поведение, технологии, правила.</li>
+    <li>Цикл: спека → план → задача → код → тест, а опыт эксплуатации возвращается в спеку.</li>
+    <li>Ключевое правило: код не может противоречить спеке. Нашли расхождение — сначала спека.</li>
+  </ul></aside>
+</section>
+
+<!-- ============ 6. SPECTRUM ============ -->
+<section class="slide" id="s6" data-title="Не слишком абстрактно, не слишком конкретно">
+  <div class="kicker">Главное</div>
+  <h2>Не туман и не рельсы — <span class="hl">каркас</span></h2>
+  <div class="imgwrap">
+    <img src="img/spectrum.jpg" alt="" onerror="this.classList.add('missing')">
+    <div class="shade s0"></div><div class="shade s1"></div><div class="shade s2"></div>
+    <div class="zone-lbl" style="left:0">туман</div><div class="zone-lbl" style="left:33.33%">каркас</div><div class="zone-lbl" style="left:66.66%">рельсы</div>
+  </div>
+  <div class="seg" id="seg"><button data-v="0" class="bad">Слишком абстрактно</button><button data-v="1">В самый раз</button><button data-v="2" class="bad">Слишком конкретно</button></div>
+  <input type="range" id="spec-range" min="0" max="2" step="1" value="0" aria-label="Степень конкретности спеки">
+  <div class="reqcard panel" id="reqcard"><div class="q" id="rq"></div><div class="verdict" id="rv"></div></div>
+  <aside class="notes"><ul>
+    <li>Один и тот же пункт про начисление баллов в трёх вариантах — двигайте ползунок.</li>
+    <li>Туман: философия без фактов. Нейронка начинает додумывать — и каждая додумает по-своему.</li>
+    <li>Рельсы: имя файла, сигнатура, псевдокод. Связали руки, лучше не сделать, а после рефакторинга спека врёт.</li>
+    <li>Каркас: что происходит, когда, с какими границами — и это проверяется тестом. Как — решает исполнитель.</li>
+    <li>Тест на качество требования: можно ли написать по нему тест, не открывая код?</li>
+  </ul></aside>
+</section>
+
+<!-- ============ 7. PYRAMID ============ -->
+<section class="slide" id="s7" data-title="Уровни спек">
+  <div class="kicker">Иерархия</div>
+  <h2>Уровни спек: <span class="hla">верхний главнее</span></h2>
+  <div class="cols">
+    <div class="stack" id="stack">
+      <div class="axis-arrow"><span class="tx">авторитет</span><div class="ln"></div><span class="tx">код</span></div>
+    </div>
+    <div class="lvd panel" id="lvd"></div>
+  </div>
+  <aside class="notes"><ul>
+    <li>Это главная механика против противоречий: у каждого решения есть уровень, и верхний выигрывает.</li>
+    <li>Регуляторика — закон, не обсуждается. Бизнес — что и зачем хочет заказчик. Глоссарий — одни слова для всех.</li>
+    <li>Тех. правила и ADR — как мы пишем код всегда и крупные архитектурные решения.</li>
+    <li>Спека фичи + план — конкретная функциональность. D — мелкие решения, принятые по ходу.</li>
+    <li>Каскадный запрет: нельзя менять код или план, если это противоречит уровню выше. Сначала правим верх, потом каскадом вниз.</li>
+    <li>Кликайте по уровням — у каждого путь в демо-репо и пример.</li>
+  </ul></aside>
+</section>
+
+<!-- ============ 8. ANATOMY ============ -->
+<section class="slide" id="s8" data-title="Анатомия спеки">
+  <div class="kicker">Спека фичи</div>
+  <h2>Анатомия спеки и <span class="hl">трассировка</span></h2>
+  <div class="cols">
+    <div class="file panel"><div class="bar"><i></i><i></i><i></i>&nbsp;specs/loyalty/earn-points/spec.md</div>
+<pre><span class="h"># Spec: earn-points</span>
+<span class="m">Authoritative: YES (GATE-PASSED …)</span> <span class="c">← прошла гейт</span>
+<span class="h">## Problem</span>              <span class="c">зачем фича</span>
+<span class="h">## Goals / Non-goals</span>    <span class="c">рамки</span>
+<span class="h">## Model</span>                <span class="c">данные и инварианты</span>
+<span class="h">## Requirements</span>         <span class="c">→ requirements/REQ-*.md</span>
+<span class="h">## Access Model</span>         <span class="c">кто что может</span>
+<span class="h">## Events Emitted</span>       <span class="c">что произошло</span>
+<span class="h">## Errors · Edge cases</span>  <span class="c">что может пойти не так</span>
+<span class="h">## Sources</span>              <span class="c">→ REQ-HL, ADR, REG</span></pre></div>
+    <div class="file panel"><div class="bar"><i></i><i></i><i></i>&nbsp;requirements/REQ-001.md</div>
+<pre><span class="h"># REQ-FTR-earn-points-001</span>
+<span class="c">одно требование — один файл</span>
+
+<span class="m">Когда</span> касса сообщает об оплаченном чеке,
+система <span class="m">должна</span> начислить гостю
+7% суммы чека баллами, округляя вниз.
+
+<span class="h">Acceptance:</span>
+<span class="g">✓</span> чек 349 ₽ → 24 балла
+<span class="g">✓</span> чек 14,28 ₽ → 0, без проводки
+<span class="c">Source: REQ-HL-001 · RULE-CODE-003</span></pre></div>
+  </div>
+  <div class="chain" id="chain">
+    <div class="link"><b>REQ-…-001</b><span>требование</span></div><div class="arr">→</div>
+    <div class="link"><b>Issue</b><span>задача</span></div><div class="arr">→</div>
+    <div class="link"><b>Spec PR</b><span>сначала спека</span></div><div class="arr">→</div>
+    <div class="link"><b>Code PR</b><span>потом код</span></div><div class="arr">→</div>
+    <div class="link"><b>test(…001)</b><span>тест называет ID</span></div><div class="arr">→</div>
+    <div class="link"><b>CI ✓</b><span>доказано</span></div>
+  </div>
+  <div class="caselinks"><a class="chip" data-case="earn" target="_blank">Кейс в репо: начисление →</a><a class="chip a" data-case="foundation" target="_blank">Фундамент спек →</a></div>
+  <aside class="notes"><ul>
+    <li>Слева — ядро фичи: статус, зачем, рамки, модель, список требований, права, события, ошибки, источники.</li>
+    <li>Справа — одно требование в одном файле, в формате EARS: «когда…, система должна…», с проверяемыми критериями.</li>
+    <li>Access Model и Events обязательны всегда — без них спека не проходит гейт.</li>
+    <li>У всего стабильные ID — по ним проходит цепочка от требования до зелёного теста. Тест прямо называет ID.</li>
+    <li>В демо-репо можно пройти эту цепочку по ссылкам.</li>
+  </ul></aside>
+</section>
+
+<!-- ============ 9. PR FLOW ============ -->
+<section class="slide" id="s9" data-title="Спеки меняются только PR">
+  <img class="art fade-l" src="img/prflow.jpg" alt="" onerror="this.classList.add('missing')">
+  <div class="kicker">Правило</div>
+  <h2>Спеки — только через PR,<br>и <span class="hla">отдельно от кода</span></h2>
+  <div class="lanes">
+    <div class="lane l1"><div class="tag">1 · Spec PR</div><div class="pr spec">📄 Spec PR <span class="f">specs/loyalty/redeem-points/…</span></div><div class="gate">CI</div><div class="flow"></div><div class="main">main ✓</div></div>
+    <div class="lane l2"><div class="tag">2 · Code PR — после спеки</div><div class="pr code">⚙️ Code PR <span class="f">src/ · test/</span></div><div class="gate">CI</div><div class="flow"></div><div class="main">main ✓</div></div>
+    <div class="lane l3"><div class="tag">✗ · смешанный PR</div><div class="pr mix">📄+⚙️ PR <span class="f">specs/ + src/</span></div><div class="gate">CI</div><div class="verdict-r">✗ spec/code split violated → закрыт</div></div>
+  </div>
+  <div class="why">
+    <div class="panel"><h3>Решение ревьюят отдельно</h3><p>Спеку смотрят те, кто решает «что». Код — те, кто решает «как».</p></div>
+    <div class="panel"><h3>Решение не протащить кодом</h3><p>Смешанный PR прячет смену поведения в диффе реализации.</p></div>
+    <div class="panel"><h3>Механика, а не дисциплина</h3><p>CI-гейт валит смешанный PR сам. <a class="cyan" data-case="violation" target="_blank">Кейс →</a></p></div>
+  </div>
+  <div style="position:absolute;right:120px;top:110px"><button class="btn" id="replay">↻ повторить</button></div>
+  <aside class="notes"><ul>
+    <li>Спеки меняются только через PR — как и код. Никаких «поправил в main».</li>
+    <li>Если работа требует и спеки, и кода — сначала отдельный Spec PR в main, потом Code PR.</li>
+    <li>Почему: решение о поведении должно пройти ревью как решение, а не затеряться в диффе.</li>
+    <li>Мы не полагаемся на дисциплину: CI сам валит PR, который трогает и specs/, и src/. В репо есть настоящий красный PR.</li>
+  </ul></aside>
+</section>
+
+<!-- ============ 10. DECISIONS ============ -->
+<section class="slide" id="s10" data-title="Решения по ходу работы">
+  <img class="art fade-l" src="img/decisions.jpg" alt="" onerror="this.classList.add('missing')">
+  <div class="kicker">По ходу работы</div>
+  <h2>Кто решает, если спека <span class="hla">молчит</span></h2>
+  <div class="tiers">
+    <div class="tier panel t1"><div class="meter"></div><div class="lvl">1 · тихо, сам</div><h3>Техническое</h3>
+      <p>Внутреннее устройство: файлы, имена, помощники, структура тестов.</p><div class="ex">Без файлов и пингов. Решает исполнитель.</div></div>
+    <div class="tier panel t2"><div class="meter"></div><div class="lvl">2 · дефолт + запись</div><h3>Обратимое у продукта</h3>
+      <p>Выбрать разумный дефолт, записать маленькое решение, Spec PR — до кода.</p><div class="ex">D-001: просят списать больше, чем есть, → отказ с балансом. <a data-case="decision" target="_blank">Кейс →</a></div></div>
+    <div class="tier panel t3"><div class="meter"></div><div class="lvl">3 · к человеку</div><h3>Настоящий блокер</h3>
+      <p>Необратимо, деньги, закон, нет безопасного дефолта.</p><div class="ex">Владельцу зоны простым языком: ситуация, варианты, рекомендация.</div></div>
+  </div>
+  <div class="nc">
+    <div class="panel bad"><div class="lbl red">✗ так нельзя</div><pre><span class="st">При возврате чека баллы, видимо,
+сгорают — так обычно делают.</span></pre></div>
+    <div class="panel good"><div class="lbl green">✓ так надо</div><pre><span class="mk">[NEEDS CLARIFICATION: что с баллами
+при возврате чека?]</span>  ← гейт не пройдёт</pre></div>
+  </div>
+  <aside class="notes"><ul>
+    <li>Спека никогда не покроет всё. Вопрос — кто решает, когда она молчит.</li>
+    <li>Уровень 1: устройство кода — исполнитель решает сам, никого не дёргает.</li>
+    <li>Уровень 2: обратимое, рядом с продуктом — не стоим, берём дефолт, пишем D-NNN и сажаем Spec PR до кода. В репо — кейс 4: агент на коде заметил, что спека молчит о нехватке баллов, остановился, и решение D-001 село отдельным Spec PR до кода.</li>
+    <li>Уровень 3: деньги, закон, необратимое без безопасного дефолта — к владельцу зоны, простыми словами, с вариантами.</li>
+    <li>И главное: агент не выдумывает правдоподобное. Не знаешь — маркер NEEDS CLARIFICATION, и спека с ним не проходит гейт.</li>
+  </ul></aside>
+</section>
+
+<!-- ============ 11. EVOLUTION ============ -->
+<section class="slide" id="s11" data-title="Эволюция наших правил">
+  <img class="art fade-all" src="img/evolution.jpg" alt="" onerror="this.classList.add('missing')">
+  <div class="kicker">Наш опыт</div>
+  <h2>Как мы сами <span class="hl">переписали правила</span></h2>
+  <div class="evo">
+    <div class="panel rm"><h3><span class="red">−</span> Убрали</h3><ul>
+      <li>Псевдокод и точное дерево файлов в plan.md<small>связывали руки — устройство решает исполнитель</small></li>
+      <li>Чекбоксы задач в tasks.md<small>двойной учёт — задача живёт в трекере, карточка = 1 PR</small></li>
+      <li>Все ADR в одном файле<small>коллизии номеров при параллельной работе — теперь файл на ADR</small></li>
+      <li>Все требования в одном spec.md<small>огромные файлы — теперь одно требование = один файл</small></li>
+    </ul></div>
+    <div class="panel ad"><h3><span class="green">+</span> Добавили</h3><ul>
+      <li>Треки строгости full / light<small>деньги и доступы — полный пакет, UI и утилиты — только spec + тесты</small></li>
+      <li>Агент-скептик перед гейтом<small>его задача — опровергнуть спеку; самоапрув не считается</small></li>
+      <li><code>[NEEDS CLARIFICATION]</code> и модель решений<small>не выдумывать; три уровня, кто решает</small></li>
+      <li>CI-гейты<small>спеки отдельно от кода, ссылки, трассировка REQ → тест</small></li>
+    </ul></div>
+  </div>
+  <p class="punch">Перегруженная спека вредит. <span class="hla">Решает проверка.</span></p>
+  <aside class="notes"><ul>
+    <li>Первый проект (платёжная платформа) — донор. Второй (банковское ядро) — переписанная версия правил.</li>
+    <li>Убрали всё, что ставило агента на рельсы: псевдокод, деревья файлов. И всё, что дублировало трекер.</li>
+    <li>Добавили минимально достаточную строгость: full/light. Независимого скептика. Механику CI вместо дисциплины.</li>
+    <li>Вывод: тяжёлые upfront-фазы сами по себе качество не поднимают. Поднимает проверка — тесты, гейты, ревью против спеки.</li>
+    <li>И эти правила тоже поменяются — это нормально, правила процесса меняются отдельным PR.</li>
+  </ul></aside>
+</section>
+
+<!-- ============ 12. FINALE ============ -->
+<section class="slide" id="s12" data-title="Что взять завтра">
+  <img class="art fade-l" src="img/finale.jpg" alt="" onerror="this.classList.add('missing')">
+  <div class="wrap">
+    <div class="kicker">Итог</div>
+    <h2>Что взять <span class="hl">завтра</span></h2>
+    <ul class="check" id="check">
+      <li><span class="box">✓</span><span>Записывайте решения туда, где их прочитает агент, — в репозиторий</span></li>
+      <li><span class="box">✓</span><span>Иерархия документов: что выше — то главнее, правим сверху вниз</span></li>
+      <li><span class="box">✓</span><span>Требование — проверяемая фраза с ID: «Когда…, система должна…»</span></li>
+      <li><span class="box">✓</span><span>Спека — отдельным PR и раньше кода; следит CI</span></li>
+      <li><span class="box">✓</span><span>Не знаешь — <code>[NEEDS CLARIFICATION]</code>, а не догадка</span></li>
+      <li><span class="box">✓</span><span>Строгость по риску: full для денег и доступов, light для остального</span></li>
+      <li><span class="box">✓</span><span>Каркас, а не рельсы: что и зачем — в спеке, как — у исполнителя</span></li>
+    </ul>
+    <a class="repo panel" id="repolink" target="_blank"><span class="arrow">→</span> github.com/onecraft-ai/sdd-workshop</a>
+  </div>
+  <aside class="notes"><ul>
+    <li>Пройтись по чек-листу (пункты кликаются).</li>
+    <li>Сейчас откроем демо-репо: README с кейсами, каждый кейс — реальные PR.</li>
+    <li>Начать можно с малого: глоссарий + одна спека фичи + правило «спека отдельным PR».</li>
+    <li>Через полгода всё может поменяться — но записанные решения переживут любой инструмент.</li>
+    <li>Вопросы.</li>
+  </ul></aside>
+</section>
+
+</div></div>
+
+<div id="progress"></div>
+<div id="counter"></div>
+<div id="hint"><b>←/→</b> слайды · <b>N</b> заметки · <b>O</b> обзор · <b>F</b> полный экран</div>
+<div id="navbtns"><button id="prevb" aria-label="Назад">‹</button><button id="nextb" aria-label="Вперёд">›</button></div>
+<div id="notes"><h4 id="notes-h">Заметки</h4><div id="notes-body"></div></div>
+<div id="overview"><h4>Обзор · нажмите на слайд или O, чтобы выйти</h4><div id="ovgrid"></div></div>
+
+<script>
+(() => {
+  const REPO = 'https://github.com/onecraft-ai/sdd-workshop';
+  // Номера PR/Issue для кейсов. null → ссылка ведёт на якорь README.
+  const CASES = {
+    foundation: 1,  // фундамент спек (Spec PR)
+    enrollment: 3,  // регистрация: Spec PR с вердиктом скептика
+    earn: 6,        // начисление: скептик поймал нарушение каскада
+    redeem: 10,     // списание: Code PR, остановленный на пробеле в спеке
+    decision: 11,   // решение D-001 отдельным Spec PR
+    violation: 13,  // спека и код в одном PR — красный CI
+    light: 17       // light-трек: только spec.md
+  };
+  const README_ANCHORS = {
+    foundation: 'кейс-1', enrollment: 'кейс-2', earn: 'кейс-3', redeem: 'кейс-4',
+    decision: 'кейс-4', violation: 'кейс-5', light: 'кейс-6'
+  };
+  const caseUrl = k => CASES[k] ? `${REPO}/pull/${CASES[k]}` : `${REPO}#${README_ANCHORS[k] || ''}`;
+  document.querySelectorAll('[data-case]').forEach(a => { a.href = caseUrl(a.dataset.case); a.rel = 'noopener'; });
+  document.getElementById('repolink').href = REPO;
+
+  /* ---------- engine ---------- */
+  const stage = document.getElementById('stage');
+  const slides = [...document.querySelectorAll('#stage > .slide')];
+  const N = slides.length;
+  let cur = 0;
+  const hooks = {};   // id -> {enter, leave}
+
+  function fit() {
+    const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+    stage.style.transform = `translate(-50%,-50%) scale(${s})`;
+  }
+  addEventListener('resize', fit); fit();
+
+  function go(i, fromHash) {
+    i = Math.max(0, Math.min(N - 1, i));
+    const prev = slides[cur];
+    if (prev && prev !== slides[i]) { prev.classList.remove('active'); hooks[prev.id]?.leave?.(); }
+    cur = i;
+    const s = slides[i];
+    s.classList.add('active');
+    hooks[s.id]?.enter?.();
+    document.getElementById('progress').style.width = ((i + 1) / N * 100) + '%';
+    document.getElementById('counter').textContent = `${i + 1} / ${N}`;
+    if (!fromHash) history.replaceState(null, '', '#' + (i + 1));
+    renderNotes();
+  }
+  const next = () => go(cur + 1), prev = () => go(cur - 1);
+
+  function renderNotes() {
+    const s = slides[cur], n = s.querySelector('.notes');
+    document.getElementById('notes-h').textContent = `Заметки · ${cur + 1}. ${s.dataset.title || ''}`;
+    document.getElementById('notes-body').innerHTML = n ? n.innerHTML : '';
+  }
+  const notesEl = document.getElementById('notes'), ov = document.getElementById('overview');
+  const toggleNotes = () => notesEl.classList.toggle('on');
+
+  function openOverview() {
+    const grid = document.getElementById('ovgrid'); grid.innerHTML = '';
+    slides.forEach((s, i) => {
+      const t = document.createElement('div'); t.className = 'thumb' + (i === cur ? ' cur' : '');
+      const inner = document.createElement('div'); inner.className = 'inner';
+      const c = s.cloneNode(true); c.classList.add('active'); // id слайда оставляем: на нём держатся стили
+      c.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
+      inner.appendChild(c); t.appendChild(inner);
+      const num = document.createElement('div'); num.className = 'num'; num.textContent = `${i + 1} · ${s.dataset.title || ''}`;
+      t.appendChild(num);
+      t.addEventListener('click', () => { closeOverview(); go(i); });
+      grid.appendChild(t);
+    });
+    ov.classList.add('on');
+    requestAnimationFrame(() => grid.querySelectorAll('.thumb').forEach(t => {
+      t.querySelector('.inner').style.transform = `scale(${t.clientWidth / 1920})`;
+    }));
+  }
+  function closeOverview() { ov.classList.remove('on'); }
+  const toggleOverview = () => ov.classList.contains('on') ? closeOverview() : openOverview();
+
+  addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (e.target.tagName || '').toLowerCase();
+    const inRange = tag === 'input';
+    const k = e.key;
+    if (ov.classList.contains('on')) { if (k === 'o' || k === 'O' || k === 'щ' || k === 'Щ' || k === 'Escape') { closeOverview(); e.preventDefault(); } return; }
+    if (!inRange && (k === 'ArrowRight' || k === 'PageDown' || k === ' ' || k === 'Enter')) { next(); e.preventDefault(); }
+    else if (!inRange && (k === 'ArrowLeft' || k === 'PageUp' || k === 'Backspace')) { prev(); e.preventDefault(); }
+    else if (k === 'Home') go(0); else if (k === 'End') go(N - 1);
+    else if (k === 'n' || k === 'N' || k === 'т' || k === 'Т') toggleNotes();
+    else if (k === 'o' || k === 'O' || k === 'щ' || k === 'Щ') toggleOverview();
+    else if (k === 'f' || k === 'F' || k === 'а' || k === 'А') {
+      if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.();
+    } else if (k === 'Escape') { notesEl.classList.remove('on'); }
+  });
+  // click on empty stage area → next; interactive elements are excluded
+  stage.addEventListener('click', e => {
+    if (e.target.closest('a,button,input,label,.axis,.lv,.check li,.st,.seg,[data-interactive]')) return;
+    if (getSelection && String(getSelection()).length) return;
+    next();
+  });
+  document.getElementById('nextb').onclick = next;
+  document.getElementById('prevb').onclick = prev;
+  // swipe
+  let tx = null, ty = null;
+  addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+  addEventListener('touchend', e => {
+    if (tx === null) return;
+    const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) (dx < 0 ? next : prev)();
+    tx = ty = null;
+  }, { passive: true });
+  addEventListener('hashchange', () => { const n = parseInt(location.hash.slice(1), 10); if (n && n - 1 !== cur) go(n - 1, true); });
+
+  /* ---------- slide 2: timeline ---------- */
+  const TL = [
+    { h: 'Автокомплит и чат', p: 'Подсказки в редакторе, куски кода из чата копируем руками. Картину проекта целиком держит в голове человек.', w: 'человек пишет · ИИ подсказывает' },
+    { h: 'Агент в IDE', p: 'Агент делает задачу сам, но по шагу: ведём за руку, смотрим каждый diff, правим промптами.', w: 'человек ведёт · агент делает шаг' },
+    { h: 'Команда агентов', p: 'Агенты автономно делают целые срезы, работают параллельно, ревьюят друг друга. Узкое место уже не код, а договорённости: что решили и почему.', w: 'человек решает · агенты строят и проверяют' },
+    { h: 'Не знаю', p: 'Честно. Поэтому вкладываемся в то, что переживёт любую смену инструментов: записанные решения о том, как устроен проект.', w: '? · решения в репо останутся' }
+  ];
+  const tlBtns = [...document.querySelectorAll('#tl .st')];
+  function tlSet(i) {
+    tlBtns.forEach((b, j) => b.classList.toggle('on', j === i));
+    const d = TL[i];
+    document.getElementById('tlcard').innerHTML = `<h3>${d.h}</h3><p>${d.p}</p><div class="who">${d.w}</div>`;
+  }
+  tlBtns.forEach(b => b.addEventListener('click', () => tlSet(+b.dataset.i)));
+  tlSet(2);
+
+  /* ---------- slide 4: axes ---------- */
+  document.querySelectorAll('#s4 .axis').forEach(a => a.addEventListener('click', () => a.classList.toggle('on')));
+
+  /* ---------- slide 5: cycle highlight ---------- */
+  {
+    const nodes = [...document.querySelectorAll('#cycle .cnode')];
+    let t = null, k = 0;
+    hooks.s5 = {
+      enter() { clearInterval(t); k = 0; const step = () => { nodes.forEach((n, j) => n.classList.toggle('lit', j === k % nodes.length)); k++; }; step(); t = setInterval(step, 1500); },
+      leave() { clearInterval(t); }
+    };
+  }
+
+  /* ---------- slide 6: spectrum ---------- */
+  const SPEC = [
+    { cls: 'bad',
+      q: '«Система должна мотивировать гостей возвращаться и делать программу лояльности удобной и выгодной».',
+      vh: '<span class="red">Туман</span>: нейронка философствует',
+      vp: 'Сколько баллов? За что? Что с возвратом и повторным чеком? Агент додумает — и каждый агент додумает по-своему. Тест не написать.' },
+    { cls: 'good',
+      q: 'Когда касса закрывает оплаченный чек, система должна начислить гостю <b class="cyan">5% суммы чека</b> баллами, <b class="cyan">округляя вниз</b>; повторное начисление по тому же чеку <b class="cyan">не происходит</b>.<div class="ears"><b>EARS</b>: Когда &lt;событие&gt;, система должна &lt;реакция&gt; · <b>REQ-FTR-earn-points-001</b></div>',
+      vh: '<span class="green">Каркас</span>: направляет, но не связывает',
+      vp: 'Ясно что, когда и с какими границами. По фразе пишется тест: 349 ₽ → 17 баллов, повтор → 0. Как устроить код — решает исполнитель.' },
+    { cls: 'bad',
+      q: '«В <code>src/earn.ts</code> создай функцию <code>calc(x){ return Math.floor(x*0.05) }</code>, вызови её из <code>PosController.onClose()</code> сразу после <code>saveCheck()</code>, результат положи в <code>Map&lt;string, number&gt;</code>…»',
+      vh: '<span class="red">Рельсы</span>: связали руки',
+      vp: 'Имя файла, сигнатура, псевдокод. Агент не может сделать лучше, а после первого рефакторинга спека врёт. Это план реализации, а не требование.' }
+  ];
+  const seg = [...document.querySelectorAll('#seg button')], rng = document.getElementById('spec-range');
+  const shades = [...document.querySelectorAll('#s6 .shade')], zl = [...document.querySelectorAll('#s6 .zone-lbl')];
+  function specSet(v) {
+    v = +v; rng.value = v;
+    seg.forEach((b, j) => b.classList.toggle('on', j === v));
+    shades.forEach((s, j) => s.style.opacity = j === v ? 0 : 1);
+    zl.forEach((z, j) => z.classList.toggle('on', j === v));
+    const d = SPEC[v], card = document.getElementById('reqcard');
+    card.className = 'reqcard panel ' + d.cls;
+    document.getElementById('rq').innerHTML = d.q;
+    document.getElementById('rv').innerHTML = `<h3>${d.vh}</h3><p>${d.vp}</p>`;
+  }
+  seg.forEach(b => b.addEventListener('click', () => specSet(b.dataset.v)));
+  rng.addEventListener('input', () => specSet(rng.value));
+  specSet(0);
+
+  /* ---------- slide 7: levels ---------- */
+  const LV = [
+    { c: 'R', n: 'Регуляторика', p: 'specs/regulatory/', what: 'Требования закона. Не обсуждаются — к ним приводят всё остальное.', ex: 'REG-001  Согласие на обработку\n         персональных данных до\n         регистрации (152-ФЗ, ст. 9)', who: 'юрист / комплаенс' },
+    { c: 'B', n: 'Бизнес-требования', p: 'specs/business/', what: 'Чего хочет заказчик и зачем. Верхнеуровнево, без технических деталей.', ex: 'REQ-HL-001  Гость копит баллы:\n            7% суммы каждого чека\n            (было 5% — см. кейс 5)', who: 'продакт / заказчик' },
+    { c: '0', n: 'Глоссарий', p: 'specs/glossary.md', what: 'Одни слова для людей и агентов. Термин значит одно и то же во всех спеках и в коде.', ex: 'Балл — единица программы.\nВсегда целое. 1 балл = 1 ₽\nпри оплате.', who: 'все' },
+    { c: '1', n: 'Технические правила', p: 'specs/technical-rules/', what: 'Как мы пишем код всегда, в любой фиче.', ex: 'RULE-CODE-002  Доменные функции\n  не бросают исключений — Result\nRULE-CODE-004  Нет ПДн в логах', who: 'техлид' },
+    { c: '2', n: 'ADR', p: 'specs/adr/', what: 'Крупные архитектурные решения: контекст, решение, альтернативы, последствия. Файл на решение.', ex: 'ADR-002  Журнал баллов только на\n         добавление: баланс = сумма\n         проводок, исправление — новой\n         проводкой', who: 'архитектор' },
+    { c: '3', n: 'Спека фичи', p: 'specs/<домен>/<фича>/spec.md\n+ requirements/REQ-NNN.md', what: 'Что делает фича и зачем: рамки, модель, требования в EARS, права, события, ошибки.', ex: 'REQ-FTR-earn-points-001\nКогда касса закрывает оплаченный\nчек, система должна начислить…', who: 'владелец спеки' },
+    { c: '4', n: 'План фичи', p: '…/<фича>/plan.md', what: 'Как устроено: решённые вопросы, поток с инвариантами, данные, контракты, стратегия тестов. Без псевдокода и дерева файлов.', ex: 'Инвариант: баланс никогда < 0;\nодин чек — одна проводка', who: 'владелец дизайна' },
+    { c: 'D', n: 'Локальные решения', p: 'specs/decisions/D-NNN-*.md', what: 'Мелкие решения, принятые по ходу разработки. Спека ссылается на них коротко: (D-001).', ex: 'D-001  Баллов меньше, чем просят:\n       отказ целиком, кассир видит\n       доступный баланс', who: 'кто нашёл + владелец зоны' },
+    { c: '5', n: 'Задача', p: 'GitHub Issue', what: 'Проверяемый результат одного PR: цель, рамки, критерии приёмки, ссылки на REQ.', ex: 'Goal · Scope · Acceptance\nSpec refs: REQ-FTR-earn-points-*', who: 'исполнитель', ext: true },
+    { c: '6', n: 'Код и тесты', p: 'src/ · test/', what: 'Реализация. Не может противоречить ничему выше. Тест называет ID требования.', ex: "test('REQ-FTR-earn-points-001: …')", who: 'исполнитель (агент)', ext: true }
+  ];
+  const stack = document.getElementById('stack');
+  LV.forEach((l, i) => {
+    const b = document.createElement('button'); b.className = 'lv' + (l.ext ? ' ext' : '');
+    b.style.width = (100 - (LV.length - 1 - i) * 3.2) + '%';
+    b.innerHTML = `<span class="code">${l.c}</span><span class="nm">${l.n}</span><span class="pt">${l.p.split('\n')[0]}</span>`;
+    b.addEventListener('click', () => lvSet(i));
+    stack.appendChild(b);
+  });
+  function lvSet(i) {
+    [...stack.querySelectorAll('.lv')].forEach((b, j) => b.classList.toggle('on', j === i));
+    const l = LV[i];
+    document.getElementById('lvd').innerHTML =
+      `<span class="chip a">уровень ${l.c}</span><div class="big">${l.n}</div>
+       <div class="row"><div class="k">Что здесь живёт</div><div class="v">${l.what}</div></div>
+       <div class="row"><div class="k">Где в репо</div><pre>${l.p}</pre></div>
+       <div class="row"><div class="k">Пример</div><pre>${l.ex}</pre></div>
+       <div class="row"><div class="k">Кто владеет</div><div class="v">${l.who}</div></div>
+       <div class="cascade">Нижний уровень <b>не может противоречить</b> верхнему. Противоречие? <b class="amber">Сначала правим верх</b> — потом каскадом вниз.</div>`;
+  }
+  lvSet(0);
+
+  /* ---------- slide 8: trace chain ---------- */
+  {
+    const items = [...document.querySelectorAll('#chain > *')];
+    let t = null, k = 0;
+    hooks.s8 = {
+      enter() { clearInterval(t); k = 0; items.forEach(x => x.classList.remove('lit'));
+        t = setInterval(() => { if (k >= items.length + 3) { items.forEach(x => x.classList.remove('lit')); k = 0; return; }
+          if (k < items.length) items[k].classList.add('lit'); k++; }, 550); },
+      leave() { clearInterval(t); }
+    };
+  }
+
+  /* ---------- slide 9: PR flow ---------- */
+  {
+    const s9 = document.getElementById('s9');
+    const play = () => { s9.classList.remove('play'); void s9.offsetWidth; s9.classList.add('play'); };
+    hooks.s9 = { enter: play, leave() { s9.classList.remove('play'); } };
+    document.getElementById('replay').addEventListener('click', play);
+  }
+
+  /* ---------- slide 12: checklist ---------- */
+  document.querySelectorAll('#check li').forEach(li => li.addEventListener('click', () => li.classList.toggle('done')));
+
+  const start = parseInt(location.hash.slice(1), 10);
+  go(start ? start - 1 : 0, true);
+})();
+</script>
+</body>
+</html>
