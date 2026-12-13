@@ -16,6 +16,7 @@ Status:
   - Кассир списывает баллы гостя в счёт чека; 1 балл = 1 рубль.
   - Баллами оплачивается не больше половины суммы чека.
   - Повтор запроса по тому же чеку не списывает баллы второй раз.
+  - Баллов меньше, чем просят, — отказ целиком с текущим балансом (D-001).
 - Не-цели:
   - Возврат баллов при отмене чека — не входит в первую версию.
 
@@ -34,6 +35,7 @@ Status:
 | [REQ-FTR-redeem-points-004](requirements/REQ-004.md) | Неизвестный гость |
 | [REQ-FTR-redeem-points-005](requirements/REQ-005.md) | Неверные сумма или число баллов |
 | [REQ-FTR-redeem-points-006](requirements/REQ-006.md) | Списывает только кассир |
+| [REQ-FTR-redeem-points-007](requirements/REQ-007.md) | Баллов меньше, чем просят (D-001) |
 | [NFR-FTR-redeem-points-001](requirements/NFR-001.md) | Состав события |
 
 ## Access Model
@@ -57,6 +59,7 @@ Status:
 | `GUEST_NOT_FOUND` | `guestId` не зарегистрирован |
 | `LIMIT_EXCEEDED` | Баллов больше, чем половина суммы чека |
 | `RECEIPT_ALREADY_USED` | По чеку уже было другое списание |
+| `INSUFFICIENT_POINTS` | Баллов меньше, чем просит кассир; вместе с ошибкой — текущий баланс (D-001) |
 
 ## Граничные случаи
 
@@ -65,5 +68,5 @@ Status:
 
 ## Источники
 
-[REQ-HL-002](../../business/index.md), [ADR-002](../../adr/002-append-only-points-ledger.md),
+[REQ-HL-002](../../business/index.md), [ADR-002](../../adr/002-append-only-points-ledger.md), [D-001](../../decisions/D-001-insufficient-points.md),
 [RULE-CODE-002](../../technical-rules/01-code.md), [RULE-CODE-003](../../technical-rules/01-code.md).
