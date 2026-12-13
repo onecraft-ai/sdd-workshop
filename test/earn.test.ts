@@ -12,15 +12,15 @@ const setup = () => {
   return { rt, ledger, earn: createEarn({ ...rt, ledger, guests }) };
 };
 
-test('REQ-FTR-earn-points-001: 5% суммы чека, округление вниз — 349 ₽ дают 17 баллов', () => {
+test('REQ-FTR-earn-points-001: 7% суммы чека, округление вниз — 349 ₽ дают 24 балла', () => {
   const { earn } = setup();
   assert.deepEqual(earn(cashier, { guestId: 'g-1', receiptNumber: 'R-1', receiptTotalKopecks: 34_900 }), {
     ok: true,
-    value: { earnedPoints: 17, balance: 17 },
+    value: { earnedPoints: 24, balance: 24 },
   });
   assert.deepEqual(earn(cashier, { guestId: 'g-1', receiptNumber: 'R-2', receiptTotalKopecks: 100_000 }), {
     ok: true,
-    value: { earnedPoints: 50, balance: 67 },
+    value: { earnedPoints: 70, balance: 94 },
   });
 });
 
@@ -37,12 +37,12 @@ test('REQ-FTR-earn-points-002: тот же номер чека в другой �
   const { ledger, earn } = setup();
   earn(cashier, { guestId: 'g-1', receiptNumber: 'R-1', receiptTotalKopecks: 34_900 });
   earn({ role: 'cashier', shopId: 'shop-2' }, { guestId: 'g-1', receiptNumber: 'R-1', receiptTotalKopecks: 34_900 });
-  assert.equal(ledger.balanceOf('g-1'), 34);
+  assert.equal(ledger.balanceOf('g-1'), 48);
 });
 
 test('REQ-FTR-earn-points-003: меньше одного балла — 0 без проводки и события', () => {
   const { rt, ledger, earn } = setup();
-  assert.deepEqual(earn(cashier, { guestId: 'g-1', receiptNumber: 'R-1', receiptTotalKopecks: 1_999 }), {
+  assert.deepEqual(earn(cashier, { guestId: 'g-1', receiptNumber: 'R-1', receiptTotalKopecks: 1_428 }), {
     ok: true,
     value: { earnedPoints: 0, balance: 0 },
   });
@@ -102,5 +102,5 @@ test('ADR-002 инвариант: баланс равен сумме прово�
   sums.forEach((receiptTotalKopecks, i) => earn(cashier, { guestId: 'g-1', receiptNumber: `R-${i % 4}`, receiptTotalKopecks }));
   const total = ledger.entriesOf('g-1').reduce((s, e) => s + e.points, 0);
   assert.equal(ledger.balanceOf('g-1'), total);
-  assert.equal(total, 17 + 6 + 0 + 49);
+  assert.equal(total, 24 + 8 + 1 + 69);
 });

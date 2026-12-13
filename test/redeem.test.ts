@@ -1,18 +1,16 @@
 // Тесты фичи loyalty/redeem-points (RULE-TEST-001).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEarn } from '../src/loyalty/earn.ts';
 import { createLedger } from '../src/loyalty/ledger.ts';
 import { createRedeem } from '../src/loyalty/redeem.ts';
 import { cashier, fakeRuntime, guest } from './support.ts';
 
-/** Гость g-1 с балансом 100 баллов (чек на 2000 ₽). */
+/** Гость g-1 с балансом 100 баллов — проводкой напрямую, независимо от процента начисления. */
 const setup = () => {
   const rt = fakeRuntime();
   const ledger = createLedger();
   const guests = { exists: (id: string) => id === 'g-1' || id === 'g-2' };
-  createEarn({ ...rt, ledger, guests })(cashier, { guestId: 'g-1', receiptNumber: 'E-1', receiptTotalKopecks: 200_000 });
-  rt.events.length = 0;
+  ledger.append({ entryId: 'seed', guestId: 'g-1', kind: 'earn', points: 100, shopId: 'shop-1', receiptNumber: 'E-1', idempotencyKey: 'seed', at: rt.clock() });
   return { rt, ledger, redeem: createRedeem({ ...rt, ledger, guests }) };
 };
 
