@@ -93,6 +93,16 @@ test('REQ-FTR-redeem-points-006: списывает только кассир, �
   assert.equal(ledger.entriesOf('g-1').at(-1)?.shopId, 'shop-9');
 });
 
+test('REQ-FTR-redeem-points-007: баллов меньше, чем просят, — INSUFFICIENT_POINTS с балансом, без проводки (D-001)', () => {
+  const { rt, ledger, redeem } = setup();
+  assert.deepEqual(redeem(cashier, { guestId: 'g-1', receiptNumber: 'R-1', receiptTotalKopecks: 100_000, points: 101 }), {
+    ok: false,
+    error: { code: 'INSUFFICIENT_POINTS', balance: 100 },
+  });
+  assert.equal(ledger.balanceOf('g-1'), 100);
+  assert.equal(rt.events.length, 0);
+});
+
 test('NFR-FTR-redeem-points-001: событие points.redeemed несёт ровно guestId, shopId, receiptNumber, points', () => {
   const { rt, redeem } = setup();
   redeem(cashier, { guestId: 'g-1', receiptNumber: 'R-1', receiptTotalKopecks: 34_900, points: 10 });

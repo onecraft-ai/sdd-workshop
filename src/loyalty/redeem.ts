@@ -9,7 +9,9 @@ export type RedeemError =
   | 'INVALID_AMOUNT'
   | 'GUEST_NOT_FOUND'
   | 'LIMIT_EXCEEDED'
-  | 'RECEIPT_ALREADY_USED';
+  | 'RECEIPT_ALREADY_USED'
+  /** D-001: отказ целиком, кассир видит доступный баланс. */
+  | { readonly code: 'INSUFFICIENT_POINTS'; readonly balance: number };
 export type RedeemInput = {
   readonly guestId: string;
   readonly receiptNumber: string;
@@ -43,6 +45,10 @@ export function createRedeem(deps: {
 
     // REQ-FTR-redeem-points-002: N × 100 ≤ S / 2, без дробей.
     if (input.points * 100 * 2 > input.receiptTotalKopecks) return err('LIMIT_EXCEEDED');
+
+    // REQ-FTR-redeem-points-007 (D-001): журнал не получает проводку, уводящую баланс в минус.
+    const balance = deps.ledger.balanceOf(input.guestId);
+    if (input.points > balance) return err({ code: 'INSUFFICIENT_POINTS', balance });
 
     const at = deps.clock();
     deps.ledger.append({
