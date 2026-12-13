@@ -7,4 +7,4 @@
 |---|---|---|---|
 | [earn-points](earn-points/index.md) | Начисление баллов за оплаченный чек | full | спека утверждена |
 | [redeem-points](redeem-points/index.md) | Оплата части чека баллами | full | спека утверждена |
-| `balance-history` | Баланс и история для гостя | light | спека не начата |
+| [balance-history](balance-history/spec.md) | Баланс и история для гостя | light | спека утверждена |
